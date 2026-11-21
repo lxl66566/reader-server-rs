@@ -1,4 +1,4 @@
-// 断网回退读取：网络优先 + 小数据写穿缓存 + 断网回退 IDB。
+// 断网回退读取：网络优先 + 小数据写穿缓存 + 服务端不可用（断网/5xx）时回退 IDB。
 // txt 分块随阅读隐式写穿；epub/pdf 整本文件仅在显式"缓存全本"时落盘。
 
 import { bookApi, markerApi, readingApi, type Page } from '../api';
@@ -21,7 +21,7 @@ import {
   metaGet,
 } from './db';
 import { saveDetail } from './download';
-import { isNetworkError } from './net';
+import { isServerUnavailable } from './net';
 
 export interface CachedProgress {
   locator: string;
@@ -32,7 +32,7 @@ export interface CachedProgress {
 
 export interface DetailResult {
   detail: BookDetail;
-  /** true = 网络不可达，详情取自本地缓存（等效离线态） */
+  /** true = 服务端不可用（断网/5xx），详情取自本地缓存（等效离线态） */
   fromCache: boolean;
 }
 
@@ -58,19 +58,19 @@ export async function fetchAnnotations(bookId: number): Promise<Annotation[]> {
     void kvPut(`an:${bookId}`, value.annotations);
     return value.annotations;
   } catch (err) {
-    if (!isNetworkError(err)) throw err;
+    if (!isServerUnavailable(err)) throw err;
     const cached = await kvGet<Annotation[]>(`an:${bookId}`);
     if (cached) return cached;
     throw err;
   }
 }
 
-/** epub/pdf 整本文件读取：断网回退显式缓存（未缓存时抛回原错误） */
+/** epub/pdf 整本文件读取：服务端不可用时回退显式缓存（未缓存时抛回原错误） */
 export async function fetchBookFile(bookId: number): Promise<ArrayBuffer> {
   try {
     return await bookApi.fetchFile(bookId);
   } catch (err) {
-    if (!isNetworkError(err)) throw err;
+    if (!isServerUnavailable(err)) throw err;
     const cached = await fileGet(bookId);
     if (cached) return cached;
     throw err;
@@ -88,7 +88,7 @@ export async function fetchBookList(
     void kvPut(key, value);
     return value;
   } catch (err) {
-    if (!isNetworkError(err)) throw err;
+    if (!isServerUnavailable(err)) throw err;
     const cached = await kvGet<Page<Book>>(key);
     if (cached) return cached;
     throw err;
@@ -101,7 +101,7 @@ export async function fetchBookmarks(bookId: number): Promise<Bookmark[]> {
     void kvPut(`bm:${bookId}`, value.bookmarks);
     return value.bookmarks;
   } catch (err) {
-    if (!isNetworkError(err)) throw err;
+    if (!isServerUnavailable(err)) throw err;
     const cached = await kvGet<Bookmark[]>(`bm:${bookId}`);
     if (cached) return cached;
     throw err;
@@ -113,7 +113,7 @@ export async function fetchDetail(bookId: number): Promise<DetailResult> {
   try {
     detail = await bookApi.detail(bookId);
   } catch (err) {
-    if (!isNetworkError(err)) throw err;
+    if (!isServerUnavailable(err)) throw err;
     const cached = await metaGet(bookId);
     if (cached) return { detail: cached.detail, fromCache: true };
     throw err;
@@ -133,7 +133,7 @@ export async function fetchSettings(): Promise<null | ReadingSettings> {
     void kvPut('settings', value);
     return value;
   } catch (err) {
-    if (!isNetworkError(err)) throw err;
+    if (!isServerUnavailable(err)) throw err;
     return kvGet<ReadingSettings>('settings');
   }
 }
@@ -146,7 +146,7 @@ export async function markProgressPushed(bookId: number): Promise<void> {
   }
 }
 
-/** TextSource 的 loader 包装：成功写穿、断网回退缓存 */
+/** TextSource 的 loader 包装：成功写穿、服务端不可用时回退缓存 */
 export function offlineContentLoader(bookId: number) {
   return async (
     position: number,
@@ -160,7 +160,7 @@ export function offlineContentLoader(bookId: number) {
       });
       return payload;
     } catch (err) {
-      if (!isNetworkError(err)) throw err;
+      if (!isServerUnavailable(err)) throw err;
       const cached = await chunkGet(bookId, position);
       if (cached) return cached;
       throw err;

@@ -22,7 +22,7 @@ import { fetchAnnotations, fetchBookmarks, fetchDetail } from '../offline/api';
 import { bookSupportsSearch, searchJumpTarget } from '../reader/searchJump';
 import SearchPanel from '../reader/SearchPanel';
 import { saveResponseFile } from '../utils/download';
-import { toastError } from '../utils/toast';
+import { resourceError, toastError } from '../utils/toast';
 
 const BookDetailPage: Component = () => {
   const params = useParams();
@@ -95,6 +95,7 @@ const BookDetailPage: Component = () => {
     <>
       <Show when={invalidId() || hasError()}>
         <LoadErrorPanel
+          error={resourceError(detail.error)}
           onBack={() => {
             navigate('/');
           }}

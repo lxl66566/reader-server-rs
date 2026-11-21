@@ -17,6 +17,11 @@ export function apiErrorMessage(err: unknown, t: Translate): string {
   return t('errorGeneric');
 }
 
+/** SolidJS resource.error 为 any：经此收窄为 unknown 再入 JSX（类型安全边界） */
+export function resourceError(err: unknown): unknown {
+  return err;
+}
+
 export function toastError(err: unknown, t: Translate): void {
   toast.error(apiErrorMessage(err, t));
 }

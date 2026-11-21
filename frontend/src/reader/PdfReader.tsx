@@ -56,7 +56,7 @@ const PdfReader = (props: FormatReaderProps) => {
 
   const [doc, setDoc] = createSignal<null | PDFDocumentProxy>(null);
   const [ready, setReady] = createSignal(false);
-  const [error, setError] = createSignal(false);
+  const [error, setError] = createSignal<unknown>(null);
   const [page, setPage] = createSignal(initialPage());
   // 阅读区视口宽度（px）驱动画布缩放；resize 时重渲染
   const [pageWidth, setPageWidth] = createSignal(0);
@@ -81,7 +81,7 @@ const PdfReader = (props: FormatReaderProps) => {
 
   // 主加载链路：失败进入错误态（可重试），而不是永远停在加载态
   const load = async () => {
-    setError(false);
+    setError(null);
     // 重试会覆盖 loadingTask：旧 task 先销毁，防 pdf worker 泄漏
     // （仅在卸载时 destroy 覆盖不到加载失败的残留 task）
     void loadingTask?.destroy().catch(() => undefined);
@@ -103,7 +103,7 @@ const PdfReader = (props: FormatReaderProps) => {
     } catch (err) {
       console.error('Failed to load pdf book', err);
       setReady(false);
-      setError(true);
+      setError(err);
     }
   };
 
@@ -199,9 +199,10 @@ const PdfReader = (props: FormatReaderProps) => {
     <div class="relative h-full w-full" ref={container}>
       <Show
         fallback={
-          <Show fallback={<SpinnerOverlay />} when={error()}>
+          <Show fallback={<SpinnerOverlay />} when={error() !== null}>
             <div class="flex h-full items-center justify-center">
               <LoadErrorPanel
+                error={error()}
                 onBack={() => {
                   navigate(`/book/${props.book.book_id}`);
                 }}

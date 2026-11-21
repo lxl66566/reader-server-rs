@@ -275,7 +275,9 @@ test('阅读页书内搜索命中按章节跳转，Ctrl+F 可唤出', async ({ p
   await expect(modalBox(page).getByPlaceholder('搜索书内全文…')).toBeVisible();
 });
 
-test('服务端 locations 免逐章拉取，percent 与原生生成一致', async ({ page }) => {
+test('服务端 locations 免逐章拉取，percent 与原生生成一致', async ({
+  page,
+}) => {
   // 对拍：同一本书同一位置（第 1 章末），懒加载 + 服务端预生成注入的
   // percent 与拦截 /locations 后 epub.js 原生逐章生成的 percent 相差 < 5%，
   // 验证 Rust 复刻的分块/CFI 规则与浏览器一致
@@ -316,9 +318,8 @@ test('服务端 locations 免逐章拉取，percent 与原生生成一致', asyn
       { timeout: 15_000 },
     )
     .toBeGreaterThan(0);
-  const percentServer = (
-    await getBook(request, user.token, book.book_id)
-  ).percent;
+  const percentServer = (await getBook(request, user.token, book.book_id))
+    .percent;
 
   // 打开即注入：locations 恰 1 个请求，之后无逐章拉取增量（原生 generate
   // 若在跑，此处早该出现密集 /epub/ 请求）
@@ -345,9 +346,8 @@ test('服务端 locations 免逐章拉取，percent 与原生生成一致', asyn
   await page.mouse.click(vw / 2, vh * 0.9);
   await page.waitForTimeout(1000);
 
-  const percentNative = (
-    await getBook(request, user.token, book.book_id)
-  ).percent;
+  const percentNative = (await getBook(request, user.token, book.book_id))
+    .percent;
   expect(blocked).toBeGreaterThan(0);
   expect(Math.abs(percentNative - percentServer)).toBeLessThan(0.05);
 });

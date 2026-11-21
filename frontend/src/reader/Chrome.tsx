@@ -34,6 +34,7 @@ import { Button, EmptyState, Input, Modal, Spinner } from '../components/ui';
 import { useI18n } from '../i18n';
 import type { DictKey } from '../i18n/zh-CN';
 import { formatPercent } from '../utils/format';
+import { apiErrorMessage } from '../utils/toast';
 import { isTextEntryTarget } from './gestures';
 import { NoteEditorModal } from './NoteEditor';
 import OfflinePanel from './OfflinePanel';
@@ -277,12 +278,18 @@ const bookmarkTitle = (
     ? bookmark.label
     : t('progressPercent', { percent: formatPercent(bookmark.percent) });
 
-// 书签/批注列表加载失败（断网且无缓存）：重试入口，避免 Spinner 永挂
-const ListError = (errorProps: { onRetry: () => void }) => {
+// 书签/批注列表加载失败（服务端不可用且无缓存）：具体原因 + 重试入口，避免 Spinner 永挂
+const ListError = (errorProps: {
+  error: () => unknown;
+  onRetry: () => void;
+}) => {
   const { t } = useI18n();
   return (
     <div class="flex flex-col items-center gap-3 py-6">
       <p class="text-muted text-sm">{t('errorLoadFailed')}</p>
+      <p class="text-muted text-xs break-words">
+        {apiErrorMessage(errorProps.error(), t)}
+      </p>
       <Button onClick={errorProps.onRetry} variant="ghost">
         {t('retry')}
       </Button>
@@ -292,7 +299,7 @@ const ListError = (errorProps: { onRetry: () => void }) => {
 
 // resource 未就绪时的占位：出错给重试，否则转圈
 const ListPending = (pendingProps: {
-  errored: () => boolean;
+  error: () => unknown;
   onRetry: () => void;
 }) => (
   <Show
@@ -301,9 +308,9 @@ const ListPending = (pendingProps: {
         <Spinner />
       </div>
     }
-    when={!pendingProps.errored()}
+    when={pendingProps.error() !== undefined}
   >
-    <ListError onRetry={pendingProps.onRetry} />
+    <ListError error={pendingProps.error} onRetry={pendingProps.onRetry} />
   </Show>
 );
 
@@ -491,7 +498,7 @@ const BookmarksPanel = (panelProps: {
       <Show
         fallback={
           <ListPending
-            errored={() => panelProps.bookmarks.error !== undefined}
+            error={() => panelProps.bookmarks.error}
             onRetry={panelProps.refetch}
           />
         }
@@ -627,7 +634,7 @@ const AnnotationsPanel = (panelProps: {
         <Show
           fallback={
             <ListPending
-              errored={() => panelProps.annotations.error !== undefined}
+              error={() => panelProps.annotations.error}
               onRetry={panelProps.refetch}
             />
           }

@@ -82,7 +82,7 @@ const EpubReader = (props: FormatReaderProps) => {
   // 避免每次切换都重新解压/下载整本 epub
   let cachedData: ArrayBuffer | null = null;
   const [ready, setReady] = createSignal(false);
-  const [error, setError] = createSignal(false);
+  const [error, setError] = createSignal<unknown>(null);
   // 视口是否停在当前章边界 + 当前 spine 下标（边界提示显隐用）
   const [atEdge, setAtEdge] = createSignal({ bottom: false, top: false });
   const [sectionIndex, setSectionIndex] = createSignal<null | number>(null);
@@ -109,7 +109,7 @@ const EpubReader = (props: FormatReaderProps) => {
   // 主加载链路的统一入口：失败时进入错误态而不是永远停在加载态。
   // startAt：重建（切换翻页模式）时传入跳转前的当前位置，避免回退到旧进度
   async function runSetup(startAt?: string): Promise<void> {
-    setError(false);
+    setError(null);
     detachScrollEdge?.();
     detachScrollEdge = null;
     setAtEdge({ bottom: false, top: false });
@@ -125,7 +125,7 @@ const EpubReader = (props: FormatReaderProps) => {
       book = null;
       rendition = null;
       setReady(false);
-      setError(true);
+      setError(err);
     }
   }
 
@@ -704,14 +704,15 @@ const EpubReader = (props: FormatReaderProps) => {
         />
         <PageHint direction="up" visible={atEdge().top && hasPrevChapter()} />
       </Show>
-      <Show when={!ready() && !error()}>
+      <Show when={!ready() && error() === null}>
         <div class="absolute inset-0 flex items-center justify-center">
           <Spinner />
         </div>
       </Show>
-      <Show when={error()}>
+      <Show when={error() !== null}>
         <div class="absolute inset-0 flex items-center justify-center">
           <LoadErrorPanel
+            error={error()}
             onBack={() => {
               navigate(`/book/${props.book.book_id}`);
             }}

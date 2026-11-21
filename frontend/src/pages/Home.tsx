@@ -37,6 +37,7 @@ import { useI18n } from '../i18n';
 import type { DictKey } from '../i18n/zh-CN';
 import { fetchBookList } from '../offline/api';
 import { useAuth } from '../stores/auth';
+import { resourceError } from '../utils/toast';
 
 const PAGE_SIZE = 20;
 const SEARCH_DEBOUNCE_MS = 300;
@@ -262,7 +263,7 @@ const Library: Component = () => {
         }
         empty={(myBooks()?.books ?? []).length === 0}
         emptyText={activeQuery() ? t('emptySearch') : t('emptyBooks')}
-        error={myBooks.error !== undefined}
+        error={resourceError(myBooks.error)}
         hasData={myBooks() !== undefined}
         loading={myBooks.loading}
         onRetry={() => void refetchMyBooks()}
@@ -309,7 +310,7 @@ const Library: Component = () => {
         }
         empty={(recommended()?.books ?? []).length === 0}
         emptyText={t('recommendEmpty')}
-        error={recommended.error !== undefined}
+        error={resourceError(recommended.error)}
         hasData={recommended() !== undefined}
         loading={recommended.loading}
         onRetry={() => void refetchRecommended()}
@@ -340,7 +341,7 @@ const Library: Component = () => {
       <BookSection
         empty={(publicBooks()?.books ?? []).length === 0}
         emptyText={t('emptyPublic')}
-        error={publicBooks.error !== undefined}
+        error={resourceError(publicBooks.error)}
         hasData={publicBooks() !== undefined}
         loading={publicBooks.loading}
         onRetry={() => void refetchPublic()}

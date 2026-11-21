@@ -32,6 +32,7 @@ import TxtReader from '../reader/TxtReader';
 import type { DeepLink, ReaderNavigator } from '../reader/types';
 import { useRequireAuth } from '../stores/auth';
 import { useSettings } from '../stores/settings';
+import { resourceError } from '../utils/toast';
 
 // heavy renderers load on demand
 const EpubReader = lazy(() => import('../reader/EpubReader'));
@@ -82,6 +83,7 @@ const Reader = () => {
         >
           <div class="flex h-dvh items-center justify-center">
             <LoadErrorPanel
+              error={resourceError(book.error)}
               onBack={() => {
                 navigate('/');
               }}

@@ -87,6 +87,7 @@ const en: Dict = {
   errorRateLimit: 'Too many requests, slow down',
   errorRequestFailed: 'Request failed ({status})',
   errorTimeout: 'Request timed out, please retry later',
+  errorUnavailableHint: 'Server unavailable and no local cache!',
   exportData: 'Export my data',
   exportDataDesc: 'Download an archive of all books and reading records',
   exportUserData: 'Export data',

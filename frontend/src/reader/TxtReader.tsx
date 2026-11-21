@@ -762,7 +762,7 @@ const PaginateView = (
   const [charsPerPage, setCharsPerPage] = createSignal(0);
   const [version, setVersion] = createSignal(0); // bump after chunk loads
   const [loading, setLoading] = createSignal(true);
-  const [error, setError] = createSignal(false);
+  const [error, setError] = createSignal<unknown>(null);
 
   // 测量代际：只有最新一代的结果允许落地，避免旧参数的重测覆盖新结果
   let measureGen = 0;
@@ -786,7 +786,7 @@ const PaginateView = (
 
   const onLoadError = (err: unknown) => {
     console.error('Failed to load txt content', err);
-    setError(true);
+    setError(err);
   };
 
   // 主加载链路：加载样本 chunk 并测量每页字数
@@ -816,7 +816,7 @@ const PaginateView = (
   };
 
   const retry = () => {
-    setError(false);
+    setError(null);
     // 成功后 bump version，让分页文本基于已加载的 chunk 重算
     void measure()
       .then(() => setVersion(v => v + 1))
@@ -971,14 +971,15 @@ const PaginateView = (
           {t('readerPageOf', { page: page() + 1, total: totalPages() })}
         </div>
       </Show>
-      <Show when={loading() && !error()}>
+      <Show when={loading() && error() === null}>
         <div class="flex h-full items-center justify-center text-sm opacity-60">
           {t('loading')}
         </div>
       </Show>
-      <Show when={error()}>
+      <Show when={error() !== null}>
         <div class="absolute inset-0 flex items-center justify-center">
           <LoadErrorPanel
+            error={error()}
             onBack={() => {
               navigate(`/book/${props.book.book_id}`);
             }}
@@ -1072,7 +1073,7 @@ const ScrollView = (
   });
   const [version, setVersion] = createSignal(0);
   const [loadingMore, setLoadingMore] = createSignal(false);
-  const [error, setError] = createSignal(false);
+  const [error, setError] = createSignal<unknown>(null);
   // 视口是否停在当前章的边界（用于边界提示显隐）
   const [atEdge, setAtEdge] = createSignal({ bottom: false, top: false });
   // 每个 chunk 的段落元素，按 chunk 索引分组；查找时按窗口顺序拼接
@@ -1130,7 +1131,7 @@ const ScrollView = (
 
   const onLoadError = (err: unknown) => {
     console.error('Failed to load txt content', err);
-    setError(true);
+    setError(err);
   };
 
   // 跳转与初始化串行执行：并发 jumpTo 会竞争 scrollTop 与窗口状态
@@ -1167,7 +1168,7 @@ const ScrollView = (
   };
 
   const retry = () => {
-    setError(false);
+    setError(null);
     runInit();
   };
 
@@ -1456,6 +1457,7 @@ const ScrollView = (
       fallback={
         <div class="flex h-full items-center justify-center">
           <LoadErrorPanel
+            error={error()}
             onBack={() => {
               navigate(`/book/${props.book.book_id}`);
             }}
@@ -1463,7 +1465,7 @@ const ScrollView = (
           />
         </div>
       }
-      when={!error()}
+      when={error() === null}
     >
       <div class="relative h-full w-full">
         {/* 滚动容器全宽让滚动条贴屏幕右缘，列宽由内层限制并居中 */}

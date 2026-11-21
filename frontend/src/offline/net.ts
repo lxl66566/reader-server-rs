@@ -12,12 +12,12 @@ export function createOnlineSignal(): () => boolean {
   return online;
 }
 
-/** fetch 失败被归一化为 status 0 的 ApiError（超时/中止除外） */
-export function isNetworkError(err: unknown): boolean {
-  return err instanceof ApiError && err.status === 0;
-}
-
 /** 本地存储配额耗尽（IDB put 抛 QuotaExceededError） */
 export function isQuotaError(err: unknown): boolean {
   return err instanceof DOMException && err.name === 'QuotaExceededError';
+}
+
+/** 服务端不可用：网络层失败或 5xx 响应（含反代 502/503/504），本地缓存可信回退 */
+export function isServerUnavailable(err: unknown): boolean {
+  return err instanceof ApiError && (err.status === 0 || err.status >= 500);
 }
