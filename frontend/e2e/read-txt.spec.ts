@@ -122,6 +122,9 @@ test('上传 txt 并保留阅读进度', async ({ page }) => {
   await page.mouse.wheel(0, 2500);
   await page.mouse.wheel(0, 2500);
   await page.mouse.wheel(0, 2500);
+  // wheel 触发平滑惯性滚动：滚动落定后再采样基准位置，否则拿到的
+  // 中途瞬时值与心跳落定后的上报值永远对不齐
+  await page.waitForTimeout(2000);
   const uiOffset = await topOffset(page);
   expect(uiOffset).not.toBeNull();
   await expect

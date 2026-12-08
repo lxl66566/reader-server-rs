@@ -153,10 +153,7 @@ test('滚动模式 tap 上/下分区滚动、贴边切章、中区唤出菜单',
   await expect
     .poll(
       async () => {
-        const atBottom = await page.evaluate(() => {
-          const el = document.querySelector('.epub-container');
-          return !!el && el.scrollTop >= el.scrollHeight - el.clientHeight - 2;
-        });
+        const atBottom = await scrollerAtBottom(page);
         if (!atBottom) await page.mouse.click(vw / 2, vh * 0.9);
         return atBottom;
       },
@@ -240,6 +237,20 @@ function modalBox(page: Page) {
   return page.locator('div.fixed.inset-0');
 }
 
+/** epub 滚动容器已贴底。要求内容高度超过视口：章节 iframe 布局完成前
+    scrollHeight == clientHeight，仅看 scrollTop 会把未布局的章首误判为贴底 */
+async function scrollerAtBottom(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const el = document.querySelector('.epub-container');
+    return (
+      el !== null &&
+      el instanceof HTMLElement &&
+      el.scrollHeight > el.clientHeight + 4 &&
+      el.scrollTop >= el.scrollHeight - el.clientHeight - 2
+    );
+  });
+}
+
 test('阅读页书内搜索命中按章节跳转，Ctrl+F 可唤出', async ({ page }) => {
   const user = await createUser(page.context().request, 'epubfind');
   seedSession(page, user.token);
@@ -302,10 +313,7 @@ test('服务端 locations 免逐章拉取，percent 与原生生成一致', asyn
   await expect
     .poll(
       async () => {
-        const atBottom = await page.evaluate(() => {
-          const el = document.querySelector('.epub-container');
-          return !!el && el.scrollTop >= el.scrollHeight - el.clientHeight - 2;
-        });
+        const atBottom = await scrollerAtBottom(page);
         if (!atBottom) await page.mouse.click(vw / 2, vh * 0.9);
         return atBottom;
       },

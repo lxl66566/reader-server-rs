@@ -24,7 +24,9 @@ export default defineConfig({
     },
   ],
   reporter: [['list']],
-  retries: process.env.CI ? 1 : 0,
+  // 全套并发跑时偶发限流 429 打穿页面内首屏 API（页面渲染不出 iframe 等），
+  // 重跑一次即过；本地也保留 1 次重试吞掉这种环境噪音
+  retries: 1,
   // 必须显式限定：默认会扫描整个 frontend 目录，把 vitest 的 *.test.ts
   // 也当 e2e 用例加载（其 describe 在 vitest runtime 外调用直接崩溃）
   testDir: './e2e',
