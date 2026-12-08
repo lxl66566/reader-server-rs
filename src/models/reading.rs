@@ -34,6 +34,17 @@ pub enum ChineseConversion {
     Traditional,
 }
 
+/// PDF 反色
+/// auto=跟随主题（暗色反色）；on=强制反色；off=强制原色
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, sqlx::Type, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+#[sqlx(type_name = "TEXT", rename_all = "lowercase")]
+pub enum PdfInvert {
+    Auto,
+    On,
+    Off,
+}
+
 // 阅读设置模型
 #[derive(Debug, Serialize, Deserialize, FromRow)]
 pub struct ReadingSettings {
@@ -54,6 +65,7 @@ pub struct ReadingSettings {
     pub font_family: String,
     pub theme: ReadingTheme,
     pub pagination_mode: PaginationMode,
+    pub pdf_invert: PdfInvert,
 }
 
 // 心跳协议已迁移至 ws::protocol，旧的 HTTP 心跳包数据结构已删除
@@ -87,6 +99,7 @@ pub struct UpdateReadingSettingsRequest {
     pub font_family: Option<String>,
     pub theme: Option<ReadingTheme>,
     pub pagination_mode: Option<PaginationMode>,
+    pub pdf_invert: Option<PdfInvert>,
 }
 
 // ============ 阅读统计 ============

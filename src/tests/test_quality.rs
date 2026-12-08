@@ -26,7 +26,8 @@ async fn test_update_reading_settings_valid() {
             "reading_width": 40,
             "text_indent": 1.0,
             "theme": "dark",
-            "pagination_mode": "paginate"
+            "pagination_mode": "paginate",
+            "pdf_invert": "on"
         }),
         Some(&token),
     )
@@ -48,6 +49,7 @@ async fn test_update_reading_settings_valid() {
     assert_eq!(json["data"]["background_color"], "#a1B2c3");
     assert_eq!(json["data"]["reading_width"], 40);
     assert_eq!(json["data"]["theme"], "dark");
+    assert_eq!(json["data"]["pdf_invert"], "on");
 }
 
 /// 数值越界（含负值）应返回 400
@@ -113,7 +115,7 @@ async fn test_update_reading_settings_invalid_color() {
     }
 }
 
-/// 非法枚举值在 JSON 反序列化阶段即被拒绝（theme/pagination_mode 为强类型枚举）
+/// 非法枚举值在 JSON 反序列化阶段即被拒绝（theme/pagination_mode/pdf_invert 为强类型枚举）
 #[tokio::test]
 async fn test_update_reading_settings_invalid_enum() {
     let (app, _pool) = setup_test_app().await.unwrap();
@@ -122,6 +124,7 @@ async fn test_update_reading_settings_invalid_enum() {
     let cases = [
         serde_json::json!({"theme": "blue"}),
         serde_json::json!({"pagination_mode": "flip"}),
+        serde_json::json!({"pdf_invert": "maybe"}),
     ];
     for body in cases {
         let resp = make_json_request(

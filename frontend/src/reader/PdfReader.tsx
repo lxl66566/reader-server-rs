@@ -28,6 +28,7 @@ import { Spinner } from '../components/ui';
 import { useI18n } from '../i18n';
 import { fileGet } from '../offline/db';
 import { useSettings } from '../stores/settings';
+import { resolvedTheme } from '../theme';
 import {
   animateScrollBy,
   PAGE_SCROLL_RATIO,
@@ -175,6 +176,15 @@ const PdfReader = (props: FormatReaderProps) => {
   const totalPages = () =>
     doc()?.numPages ?? Math.max(1, props.book.total_pages);
 
+  // 反色：on/off 强制，auto 跟随主题（暗色反色）；用 CSS filter 实现，
+  // 不触发重新渲染。hue-rotate 抵消 invert 对彩色图像的色相翻转
+  const inverted = (): boolean => {
+    const mode = settings.pdf_invert;
+    if (mode === 'on') return true;
+    if (mode === 'off') return false;
+    return resolvedTheme() === 'dark';
+  };
+
   // 画布目标宽度：视口宽与阅读宽度上限取小（与文字列宽语义一致）
   const canvasWidth = () =>
     Math.min(
@@ -268,6 +278,7 @@ const PdfReader = (props: FormatReaderProps) => {
                 chapters={props.book.chapters}
                 doc={loaded()}
                 initialPage={page()}
+                inverted={inverted()}
                 jumpRequest={jumpRequest}
                 onJumpHandled={jump => {
                   const done = jumpDone;
@@ -287,6 +298,7 @@ const PdfReader = (props: FormatReaderProps) => {
               canvasWidth={canvasWidth()}
               chapters={props.book.chapters}
               doc={loaded()}
+              inverted={inverted()}
               onTapCenter={() => {
                 props.onTapCenter();
               }}
@@ -337,6 +349,7 @@ const PaginateView = (viewProps: {
   canvasWidth: number;
   chapters: Chapter[];
   doc: PDFDocumentProxy;
+  inverted: boolean;
   onTapCenter: () => void;
   page: number;
   setPage: (p: number) => void;
@@ -417,6 +430,7 @@ const PaginateView = (viewProps: {
                 {doc => (
                   <PdfPageCanvas
                     doc={doc()}
+                    invert={viewProps.inverted}
                     pageNumber={pageNumber()}
                     width={viewProps.canvasWidth}
                   />
@@ -446,6 +460,7 @@ const PaginateView = (viewProps: {
 const PageSlot = (slotProps: {
   doc: PDFDocumentProxy;
   index: number;
+  inverted: boolean;
   onRatio: (index: number, ratio: number) => void;
   root: HTMLDivElement | undefined;
   width: number;
@@ -511,6 +526,7 @@ const PageSlot = (slotProps: {
         <div class="inline-block" ref={inner}>
           <PdfPageCanvas
             doc={slotProps.doc}
+            invert={slotProps.inverted}
             pageNumber={slotProps.index}
             width={slotProps.width}
           />
@@ -525,6 +541,7 @@ const ScrollView = (viewProps: {
   chapters: Chapter[];
   doc: PDFDocumentProxy;
   initialPage: number;
+  inverted: boolean;
   jumpRequest: () => null | number;
   onJumpHandled: (jump: Promise<boolean>) => void;
   onPageChange: (p: number) => void;
@@ -713,6 +730,7 @@ const ScrollView = (viewProps: {
               <PageSlot
                 doc={viewProps.doc}
                 index={index}
+                inverted={viewProps.inverted}
                 onRatio={setRatio}
                 root={container}
                 width={viewProps.canvasWidth}
@@ -728,6 +746,7 @@ const ScrollView = (viewProps: {
 // renders one page into a canvas, scaled to the given css width
 const PdfPageCanvas = (canvasProps: {
   doc: PDFDocumentProxy;
+  invert: boolean;
   pageNumber: number;
   width: number;
 }) => {
@@ -779,5 +798,13 @@ const PdfPageCanvas = (canvasProps: {
     });
   });
 
-  return <canvas class="block shadow-none" ref={canvas} />;
+  return (
+    <canvas
+      class="block shadow-none"
+      ref={canvas}
+      style={{
+        filter: canvasProps.invert ? 'invert(1) hue-rotate(180deg)' : undefined,
+      }}
+    />
+  );
 };

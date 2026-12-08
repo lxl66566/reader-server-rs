@@ -252,6 +252,8 @@ CREATE TABLE
     theme TEXT NOT NULL DEFAULT 'system' CHECK (theme IN ('light', 'sepia', 'dark', 'system')),
     -- 翻页模式：scroll=滚动；paginate=翻页
     pagination_mode TEXT NOT NULL DEFAULT 'scroll' CHECK (pagination_mode IN ('scroll', 'paginate')),
+    -- pdf 反色：auto=跟随主题（暗色反色）；on=强制反色；off=强制原色
+    pdf_invert TEXT NOT NULL DEFAULT 'auto' CHECK (pdf_invert IN ('auto', 'on', 'off')),
     FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
   );
 

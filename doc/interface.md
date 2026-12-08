@@ -44,7 +44,8 @@ type ReadingSettings = {
   timezone: string;
   font_family: string;
   theme: 'light' | 'sepia' | 'dark' | 'system';
-  pagination_mode: 'scroll' | 'paginate'
+  pagination_mode: 'scroll' | 'paginate';
+  pdf_invert: 'auto' | 'on' | 'off'  // pdf 反色：auto=跟随主题（暗色反色）；on=强制反色；off=强制原色
 }
 
 type Book = {
@@ -194,7 +195,7 @@ type Annotation = {
 | 方法 | URL | 权限 | 请求参数 | 响应 data |
 |---|---|---|---|---|
 | GET | /api/v1/reading/settings | Auth | Header: If-None-Match? | 200 + ETag：ReadingSettings；ETag 命中返回 304 |
-| PUT | /api/v1/reading/settings | Auth | Body: 部分字段（font_size? / background_color? / text_color? / line_height? / letter_spacing? / paragraph_spacing? / reading_width? / text_indent? / chinese_conversion? / timezone? / font_family? / theme? / pagination_mode?） | {} |
+| PUT | /api/v1/reading/settings | Auth | Body: 部分字段（font_size? / background_color? / text_color? / line_height? / letter_spacing? / paragraph_spacing? / reading_width? / text_indent? / chinese_conversion? / timezone? / font_family? / theme? / pagination_mode? / pdf_invert?） | {} |
 | PUT | /api/v1/reading/progress/:book_id | Auth | Body: { reading_time: number } | { reading_time: number } |
 
 > 数值字段范围：font_size 8-72（px）、line_height 1.0-3.0、letter_spacing 0-20（px）、paragraph_spacing 0-10（em）、reading_width 10-2000、text_indent 0-8（字符数）；越界返回 400。background_color/text_color 必须是 hex 颜色（`#RGB` 或 `#RRGGBB`），否则 400。theme/pagination_mode 为强类型枚举，非法值在 JSON 反序列化阶段被拒绝（422）。

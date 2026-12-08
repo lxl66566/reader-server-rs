@@ -176,6 +176,9 @@ export interface InviteCodeItem {
 
 export type PaginationMode = 'paginate' | 'scroll';
 
+// pdf 反色：auto=跟随主题（暗色反色）；on=强制反色；off=强制原色
+export type PdfInvert = 'auto' | 'off' | 'on';
+
 export interface PublicBook {
   author: null | string;
   book_id: number;
@@ -201,6 +204,7 @@ export interface ReadingSettings {
   line_height: number;
   pagination_mode: PaginationMode;
   paragraph_spacing: number;
+  pdf_invert: PdfInvert;
   reading_width: number;
   text_color: string;
   text_indent: number;

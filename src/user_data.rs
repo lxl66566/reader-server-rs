@@ -20,8 +20,8 @@ use sqlx::{FromRow, Pool, Sqlite};
 use crate::{
     error::AppError,
     models::{
-        self, AnnotationKind, BookFormat, ChineseConversion, PaginationMode, ReadingTheme,
-        UserStatus,
+        self, AnnotationKind, BookFormat, ChineseConversion, PaginationMode, PdfInvert,
+        ReadingTheme, UserStatus,
     },
     utils::{generate_uuid, sha256_hex},
 };
@@ -129,6 +129,13 @@ pub(crate) struct ExportSettings {
     pub font_family: String,
     pub theme: ReadingTheme,
     pub pagination_mode: PaginationMode,
+    // 历史版本导出包无此字段：缺省 auto
+    #[serde(default = "default_pdf_invert")]
+    pub pdf_invert: PdfInvert,
+}
+
+fn default_pdf_invert() -> PdfInvert {
+    PdfInvert::Auto
 }
 
 impl From<models::ReadingSettings> for ExportSettings {
@@ -147,6 +154,7 @@ impl From<models::ReadingSettings> for ExportSettings {
             font_family: s.font_family,
             theme: s.theme,
             pagination_mode: s.pagination_mode,
+            pdf_invert: s.pdf_invert,
         }
     }
 }
@@ -474,7 +482,8 @@ pub(crate) async fn restore_user_export(
                     "INSERT INTO reading_settings (user_id, font_size, background_color, \
                      text_color, line_height, letter_spacing, paragraph_spacing, reading_width, \
                      text_indent, chinese_conversion, timezone, font_family, theme, \
-                     pagination_mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     pagination_mode, pdf_invert) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \
+                     ?, ?)",
                     new_user_id,
                     s.font_size,
                     s.background_color,
@@ -489,6 +498,7 @@ pub(crate) async fn restore_user_export(
                     s.font_family,
                     s.theme,
                     s.pagination_mode,
+                    s.pdf_invert,
                 )
                 .execute(&mut *tx)
                 .await?;

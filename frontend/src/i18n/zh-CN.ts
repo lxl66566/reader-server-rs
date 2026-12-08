@@ -124,6 +124,9 @@ const zhCN = {
   indentNone: '无',
   indentOne: '1 字符',
   indentTwo: '2 字符',
+  invertAuto: '跟随主题',
+  invertOff: '关闭',
+  invertOn: '开启',
   inviteCode: '邀请码',
   inviteCodeOptional: '邀请码（选填）',
   inviteCodeRequired: '注册必须使用邀请码',
@@ -231,6 +234,7 @@ const zhCN = {
   settingsLineHeight: '行距',
   settingsPaginationMode: '翻页模式',
   settingsParagraphSpacing: '段间距',
+  settingsPdfInvert: 'PDF 反色',
   settingsPreview: '预览',
 
   // 空行分段，SettingsPreview 会渲染成多个段落

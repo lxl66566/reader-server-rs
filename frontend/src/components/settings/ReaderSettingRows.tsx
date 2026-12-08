@@ -1,13 +1,21 @@
 // 阅读设置控件组：阅读页设置弹窗与设置页共用同一组控件行。
 // 主题切换在导航栏（ThemeSwitcher），不在此处。
 
-import type { ChineseConversion, PaginationMode } from '../../api/types';
+import { Show } from 'solid-js';
+
+import type {
+  BookFormat,
+  ChineseConversion,
+  PaginationMode,
+  PdfInvert,
+} from '../../api/types';
 import { useI18n } from '../../i18n';
 import type { DictKey } from '../../i18n/zh-CN';
 import {
   FONT_FAMILY_OPTIONS,
   type FontFamilyOption,
   PAGINATION_OPTIONS,
+  PDF_INVERT_OPTIONS,
   useSettings,
 } from '../../stores/settings';
 import {
@@ -29,6 +37,12 @@ const PAGINATION_LABELS: Record<PaginationMode, DictKey> = {
   scroll: 'modeScroll',
 };
 
+const PDF_INVERT_LABELS: Record<PdfInvert, DictKey> = {
+  auto: 'invertAuto',
+  off: 'invertOff',
+  on: 'invertOn',
+};
+
 const CONVERSION_LABELS: Record<ChineseConversion, DictKey> = {
   none: 'conversionNone',
   simplified: 'conversionSimplified',
@@ -44,9 +58,15 @@ const CONVERSION_OPTIONS: ChineseConversion[] = [
 const BACKGROUND_PRESETS = ['#201f1b', '#eef1f5', '#f8f1e1', '#c7edcc'];
 const TEXT_PRESETS = ['#2b2a26', '#4a3f2d', '#5b6b8c', '#e8e6e0'];
 
-export const ReaderSettingRows = () => {
+export const ReaderSettingRows = (rowProps: {
+  /** 当前书格式：指定时 pdf 专属设置仅对 pdf 书展示；未指定则全部展示（设置页） */
+  bookFormat?: BookFormat;
+}) => {
   const { t } = useI18n();
   const { settings, update } = useSettings();
+
+  const showPdfInvert = () =>
+    rowProps.bookFormat === undefined || rowProps.bookFormat === 'pdf';
 
   return (
     <>
@@ -207,6 +227,23 @@ export const ReaderSettingRows = () => {
           />
         }
       />
+      <Show when={showPdfInvert()}>
+        <SettingRow
+          label={t('settingsPdfInvert')}
+          right={
+            <SelectControl
+              onChange={value => {
+                update({ pdf_invert: value as PdfInvert });
+              }}
+              options={PDF_INVERT_OPTIONS.map(option => ({
+                label: t(PDF_INVERT_LABELS[option]),
+                value: option,
+              }))}
+              value={settings.pdf_invert}
+            />
+          }
+        />
+      </Show>
     </>
   );
 };

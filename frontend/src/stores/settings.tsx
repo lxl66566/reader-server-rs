@@ -11,7 +11,12 @@ import {
 import { createStore } from 'solid-js/store';
 
 import { readingApi } from '../api';
-import type { PaginationMode, ReadingSettings, ThemeMode } from '../api/types';
+import type {
+  PaginationMode,
+  PdfInvert,
+  ReadingSettings,
+  ThemeMode,
+} from '../api/types';
 import { fetchSettings, persistSettings } from '../offline/api';
 import { resolvedTheme, setThemeMode } from '../theme';
 import { useAuth } from './auth';
@@ -42,6 +47,7 @@ const FALLBACK: ReadingSettings = {
   line_height: 1.5,
   pagination_mode: 'scroll',
   paragraph_spacing: 1.2,
+  pdf_invert: 'auto',
   reading_width: 40,
   text_indent: 2,
   theme: 'system',
@@ -76,7 +82,8 @@ export const SettingsProvider: ParentComponent = props => {
   );
 
   const applyRemote = (value: ReadingSettings) => {
-    setSettings(value);
+    // 合入本地兜底默认值：离线缓存来自旧版本时可能缺新字段
+    setSettings({ ...FALLBACK, ...value });
     // 登录态以服务端主题为准；setThemeMode 会落 localstorage，退出后保留
     setThemeMode(value.theme);
   };
@@ -170,6 +177,8 @@ export const FONT_FAMILY_OPTIONS = ['default', 'serif', 'sans'] as const;
 export type FontFamilyOption = (typeof FONT_FAMILY_OPTIONS)[number];
 
 export const PAGINATION_OPTIONS: PaginationMode[] = ['scroll', 'paginate'];
+
+export const PDF_INVERT_OPTIONS: PdfInvert[] = ['auto', 'on', 'off'];
 
 export function fontFamilyCss(option: string): string {
   switch (option) {

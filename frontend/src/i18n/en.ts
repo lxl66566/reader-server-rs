@@ -130,6 +130,9 @@ const en: Dict = {
   indentNone: 'None',
   indentOne: '1 char',
   indentTwo: '2 chars',
+  invertAuto: 'Follow theme',
+  invertOff: 'Off',
+  invertOn: 'On',
   inviteCode: 'Invite code',
   inviteCodeOptional: 'Invite code (optional)',
   inviteCodeRequired: 'Require invite code for registration',
@@ -239,6 +242,7 @@ const en: Dict = {
   settingsLineHeight: 'Line height',
   settingsPaginationMode: 'Paging mode',
   settingsParagraphSpacing: 'Paragraph spacing',
+  settingsPdfInvert: 'PDF inversion',
   settingsPreview: 'Preview',
 
   // paragraphs are split on blank lines by SettingsPreview

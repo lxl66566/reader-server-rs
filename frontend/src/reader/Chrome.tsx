@@ -27,7 +27,13 @@ import {
 import toast from 'solid-toast';
 
 import { markerApi } from '../api';
-import type { Annotation, BookDetail, Bookmark, Chapter } from '../api/types';
+import type {
+  Annotation,
+  BookDetail,
+  Bookmark,
+  BookFormat,
+  Chapter,
+} from '../api/types';
 import { isOnline, OfflineBanner } from '../components/OfflineBanner';
 import { ReaderSettingRows } from '../components/settings/ReaderSettingRows';
 import { Button, EmptyState, Input, Modal, Spinner } from '../components/ui';
@@ -260,6 +266,7 @@ const Chrome = (props: ChromeProps) => {
         open={panel() === 'search'}
       />
       <SettingsPanel
+        bookFormat={props.book.format}
         onClose={() => setPanel(null)}
         open={panel() === 'settings'}
       />
@@ -721,7 +728,11 @@ const AnnotationsPanel = (panelProps: {
 // settings
 // ---------------------------------------------------------------------------
 
-const SettingsPanel = (panelProps: { onClose: () => void; open: boolean }) => {
+const SettingsPanel = (panelProps: {
+  bookFormat: BookFormat;
+  onClose: () => void;
+  open: boolean;
+}) => {
   const { t } = useI18n();
 
   return (
@@ -731,7 +742,7 @@ const SettingsPanel = (panelProps: { onClose: () => void; open: boolean }) => {
       title={t('readerSettings')}
     >
       <div class="max-h-[60vh] overflow-y-auto pr-1">
-        <ReaderSettingRows />
+        <ReaderSettingRows bookFormat={panelProps.bookFormat} />
       </div>
     </Modal>
   );

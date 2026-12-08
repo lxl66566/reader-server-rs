@@ -272,6 +272,10 @@ async fn update_reading_settings(
         sep.push("pagination_mode = ").push_bind_unseparated(v);
         has_update = true;
     }
+    if let Some(v) = req.pdf_invert {
+        sep.push("pdf_invert = ").push_bind_unseparated(v);
+        has_update = true;
+    }
 
     if !has_update {
         return Ok(Json(ApiResponse::<()>::message("No updates")));
