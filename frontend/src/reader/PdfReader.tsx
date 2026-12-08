@@ -1,27 +1,32 @@
 // PDF reader: pdf.js canvas rendering, page = locator ("page:N", 0-based).
 // 翻页模式：3-page strip（跟手滑动/点击分区/方向键）；滚动模式：连续页列
-// （IntersectionObserver 惰性渲染/释放，上下分区滚动翻页）。后端把书签
+// （IntersectionObserver 惰性渲染/释放，上下分区滚动翻页）。文件经 URL 模式
+// 加载：首个请求流式渐进解析，跳页时按 HTTP Range 分片补拉。后端把书签
 // outline 解析为 chapters（position = 0-based 页码）。
 
 import { useNavigate } from '@solidjs/router';
 import * as pdfjs from 'pdfjs-dist';
-import type { PDFDocumentProxy } from 'pdfjs-dist';
+import type {
+  PDFDocumentProxy,
+  DocumentInitParameters,
+} from 'pdfjs-dist/types/src/display/api';
 import {
   createEffect,
   createSignal,
   For,
   Index,
+  on,
   onCleanup,
   onMount,
   Show,
 } from 'solid-js';
 
-import { bookApi } from '../api';
+import { bookApi, getToken } from '../api';
 import type { Chapter } from '../api/types';
 import { LoadErrorPanel } from '../components/LoadErrorPanel';
 import { Spinner } from '../components/ui';
 import { useI18n } from '../i18n';
-import { fetchBookFile } from '../offline/api';
+import { fileGet } from '../offline/db';
 import { useSettings } from '../stores/settings';
 import {
   animateScrollBy,
@@ -46,9 +51,24 @@ const PDFJS_ASSETS = '/pdfjs-assets/';
 const CANVAS_MARGIN_PX = 16;
 // 页列的页间距
 const PAGE_GAP_PX = 8;
+// Range 分片大小：pdf.js 缺省 64KB 偏碎；分片越大请求数越少，但超量预取的
+// 字节冗余越多，256KB 折中
+const RANGE_CHUNK_BYTES = 2 ** 18;
 // 惰性渲染半径：进入视口前 1.5 页高度开始渲染，滚出 4 页高度释放位图
 const RENDER_AHEAD_RATIOS = 1.5;
 const RELEASE_BEHIND_RATIOS = 4;
+
+// pdf.js 网络层错误的服务端不可用判定：ResponseException 携带 status（5xx），
+// fetch 断网抛原生 TypeError；401/404/格式错误不回退缓存，直接进错误面板
+const isPdfServerUnavailable = (err: unknown): boolean => {
+  if (err instanceof TypeError) return true;
+  return (
+    err instanceof Error &&
+    'status' in err &&
+    typeof err.status === 'number' &&
+    (err.status === 0 || err.status >= 500)
+  );
+};
 
 const PdfReader = (props: FormatReaderProps) => {
   const { settings } = useSettings();
@@ -79,25 +99,49 @@ const PdfReader = (props: FormatReaderProps) => {
 
   let loadingTask: null | pdfjs.PDFDocumentLoadingTask = null;
 
+  // 每个 task 独占一个 pdf worker：覆盖前先销毁旧 task，防切换/重试时泄漏
+  const openPdf = async (
+    params: DocumentInitParameters,
+  ): Promise<PDFDocumentProxy> => {
+    void loadingTask?.destroy().catch(() => undefined);
+    loadingTask = pdfjs.getDocument(params);
+    return loadingTask.promise;
+  };
+
+  // URL 模式加载：流式渐进解析（边下边解析渲染，不再先整本下载到内存再解析）；
+  // 服务端不可用（断网/5xx）时回退显式缓存过的整本文件
+  const loadDocument = async (): Promise<PDFDocumentProxy> => {
+    const shared = {
+      cMapUrl: `${PDFJS_ASSETS}cmaps/`,
+      standardFontDataUrl: `${PDFJS_ASSETS}standard_fonts/`,
+      wasmUrl: `${PDFJS_ASSETS}wasm/`,
+    };
+    const token = getToken('user');
+    try {
+      return await openPdf({
+        ...shared,
+        // 流式渐进解析：首个请求边下边解析，页树/首页可提前渲染；跳到
+        // 尚未流到的区域时按 Range 分片补拉；disableAutoFetch 避免分片
+        // 模式下的额外预取。服务端不支持 Range 时整体退化为单请求整本下载
+        disableAutoFetch: true,
+        httpHeaders: token ? { Authorization: `Bearer ${token}` } : undefined,
+        rangeChunkSize: RANGE_CHUNK_BYTES,
+        url: bookApi.fileUrl(props.book.book_id),
+      });
+    } catch (err) {
+      if (!isPdfServerUnavailable(err)) throw err;
+      // fileGet 每次返回 IDB 结构化克隆出的新副本，transfer 给 worker 不影响缓存
+      const cached = await fileGet(props.book.book_id);
+      if (cached === null) throw err;
+      return openPdf({ ...shared, data: cached });
+    }
+  };
+
   // 主加载链路：失败进入错误态（可重试），而不是永远停在加载态
   const load = async () => {
     setError(null);
-    // 重试会覆盖 loadingTask：旧 task 先销毁，防 pdf worker 泄漏
-    // （仅在卸载时 destroy 覆盖不到加载失败的残留 task）
-    void loadingTask?.destroy().catch(() => undefined);
-    loadingTask = null;
     try {
-      // 断网时回退显式缓存的整本文件
-      const data = await fetchBookFile(props.book.book_id);
-      // getDocument 会把 buffer transfer 给 worker（原件被 detach），
-      // 复制一份保住 ETag 缓存里的原 buffer
-      loadingTask = pdfjs.getDocument({
-        cMapUrl: `${PDFJS_ASSETS}cmaps/`,
-        data: data.slice(0),
-        standardFontDataUrl: `${PDFJS_ASSETS}standard_fonts/`,
-        wasmUrl: `${PDFJS_ASSETS}wasm/`,
-      });
-      const loaded = await loadingTask.promise;
+      const loaded = await loadDocument();
       setDoc(loaded);
       setReady(true);
     } catch (err) {
@@ -537,10 +581,16 @@ const ScrollView = (viewProps: {
   };
 
   let scrollRaf = 0;
+  // 当前页跟踪：改宽后跳回当前页用（onScroll 只在滚动时上报）
+  let currentPage = viewProps.initialPage;
+  const handlePageChange = (p: number): void => {
+    currentPage = p;
+    viewProps.onPageChange(p);
+  };
   const onScroll = () => {
     cancelAnimationFrame(scrollRaf);
     scrollRaf = requestAnimationFrame(() => {
-      viewProps.onPageChange(topPage());
+      handlePageChange(topPage());
     });
   };
   onCleanup(() => {
@@ -598,6 +648,17 @@ const ScrollView = (viewProps: {
       viewProps.onJumpHandled(enqueueJump(p));
     }
   });
+
+  // 改宽（阅读宽度/字体/窗口）后各页占位高度随宽缩放，原 scrollTop 不再
+  // 对应当前页；页高重排完成后跳回宽度变化前的当前页（跳转串行链内）
+  createEffect(
+    on(
+      () => viewProps.canvasWidth,
+      (width, prev) => {
+        if (prev !== undefined && width > 0) void enqueueJump(currentPage);
+      },
+    ),
+  );
 
   // 点击分区与键盘共用：滚动 PAGE_SCROLL_RATIO 视口（贴边自然停住）
   const pageScroll = (dir: -1 | 1): void => {

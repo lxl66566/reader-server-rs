@@ -13,6 +13,8 @@ use axum::{
     Router,
     routing::{delete, get, post, put},
 };
+// 供 app.rs 在限流层之外挂载（见 books::routes 内注释）
+pub(crate) use content::download_book_file;
 pub use helpers::PaginationParams;
 pub(crate) use helpers::{
     apply_book_field_updates, clean_tags, delete_book_cascade, escape_like, map_multipart_err,
@@ -41,8 +43,9 @@ pub fn routes() -> Router<crate::app::AppState> {
         .route("/{book_id}/restore", post(trash::restore_book))
         // 彻底删除（复用级联删除 + 文件清理，不可恢复）
         .route("/{book_id}/purge", delete(trash::purge_book))
-        // 原文件下载：epub / pdf 客户端渲染时使用；txt 也可用
-        .route("/{book_id}/file", get(content::download_book_file))
+        // 原文件下载路由（epub / pdf 客户端渲染时使用；txt 也可用）挂载在
+        // 限流层之外，见 app.rs：pdf.js 打开大书时会并发拉取大量分片，原
+        // 文件不可变且响应为纯 I/O 流，限流只会误伤
         // EPUB 懒加载：按 zip 条目路径取单个解压条目，token 走路径段
         // （iframe 子资源无法携带 Authorization 头）
         .route(
@@ -75,5 +78,8 @@ pub fn routes() -> Router<crate::app::AppState> {
             put(crate::routes::annotations::update_annotation)
                 .delete(crate::routes::annotations::delete_annotation),
         )
-        .route("/{book_id}/tags", get(tags::get_book_tags).put(tags::set_book_tags))
+        .route(
+            "/{book_id}/tags",
+            get(tags::get_book_tags).put(tags::set_book_tags),
+        )
 }

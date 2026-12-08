@@ -1,6 +1,11 @@
 // PDF 冒烟：样本书（e2e/assets/sample.pdf，gen-assets.mjs 生成，12 页 +
 // UTF-16BE 元数据 + 两层 outline 书签）验证画布渲染、两种翻页模式、
-// 目录/书签跳转、进度落库与恢复。不依赖任何真实书籍文件。
+// 目录/书签跳转、进度落库与恢复；另含运行时生成的大书用例（不入库），
+// 验证分块传输下的大书打开与改宽保持当前页。
+// 不依赖任何真实书籍文件。
+import { writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { expect, test, type Page } from '@playwright/test';
@@ -222,4 +227,155 @@ test('pdf 滚动模式 tap 分区滚动、惰性渲染与进度上报', async ({
     .toBeGreaterThan(0.8);
   // 滚动过程中画布按需挂载/释放，不会把 12 页全部常驻
   expect(await canvasCount(page)).toBeLessThan(TOTAL_PAGES);
+});
+
+// ---------------------------------------------------------------------------
+// 大书用例：样本运行时生成，不入库。总大小必须超过 pdf.js 的
+// 2×rangeChunkSize（2×256KB）阈值，才会启用分片传输路径（而非整本单请求）
+// ---------------------------------------------------------------------------
+
+const BIG_PDF_PAGES = 200;
+
+function buildBigPdf(): Buffer {
+  const objects: string[] = [];
+  const add = (body: string): number => {
+    objects.push(body);
+    return objects.length; // 1-based obj number
+  };
+
+  const catalogId = add('');
+  const pagesId = add('');
+  const fontId = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  const pageIds: number[] = [];
+  const contentIds: number[] = [];
+  for (let i = 0; i < BIG_PDF_PAGES; i++) {
+    const lines: string[] = [];
+    for (let l = 0; l < 40; l++) {
+      lines.push(
+        `(Page ${i + 1} line ${l + 1} ${'lorem ipsum dolor sit amet '.repeat(4)}) Tj T*`,
+      );
+    }
+    const content = `BT /F1 11 Tf 72 720 Td 14 TL\n${lines.join('\n')}\nET`;
+    contentIds.push(
+      add(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`),
+    );
+    pageIds.push(
+      add(
+        `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${fontId} 0 R >> >> /Contents ${contentIds[i]} 0 R >>`,
+      ),
+    );
+  }
+  objects[catalogId - 1] = `<< /Type /Catalog /Pages ${pagesId} 0 R >>`;
+  objects[pagesId - 1] =
+    `<< /Type /Pages /Count ${BIG_PDF_PAGES} /Kids [${pageIds.map(id => `${id} 0 R`).join(' ')}] >>`;
+
+  let pdf = '%PDF-1.5\n';
+  const offsets = [0];
+  objects.forEach((body, i) => {
+    offsets.push(pdf.length);
+    pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
+  });
+  const xrefStart = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \r\n`;
+  for (let i = 1; i <= objects.length; i++) {
+    pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \r\n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root ${catalogId} 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+  return Buffer.from(pdf, 'latin1');
+}
+
+/** 滚动模式视口顶页索引（与 PdfReader topPage 同语义） */
+async function topPageIndex(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const scroller = [...document.querySelectorAll('div')].find(d =>
+      d.className.includes('overflow-y-auto'),
+    );
+    if (!scroller) return -1;
+    const column = scroller.firstElementChild;
+    if (!column) return -1;
+    let idx = 0;
+    for (const [i, el] of [...column.children].entries()) {
+      if (
+        el instanceof HTMLElement &&
+        el.offsetTop - scroller.offsetTop <= scroller.scrollTop
+      ) {
+        idx = i;
+      }
+    }
+    return idx;
+  });
+}
+
+/** 上传大书：写入 tmpdir（RAMDisk），返回 book_id */
+async function uploadBigBook(
+  request: ReturnType<Page['context']>['request'],
+  token: string,
+): Promise<number> {
+  const path = join(tmpdir(), 'reader-e2e-big.pdf');
+  const buffer = buildBigPdf();
+  writeFileSync(path, buffer);
+  const book = await uploadBook(request, token, path, {
+    title: 'E2E大书',
+  });
+  expect(book.total_pages).toBe(BIG_PDF_PAGES);
+  // 超过 pdf.js 的 2×rangeChunkSize 阈值：大文件才会启用分片传输路径
+  expect(buffer.length).toBeGreaterThan(512 * 1024);
+  return book.book_id;
+}
+
+test('pdf 大书（200 页分块传输）打开渲染与进度上报', async ({ page }) => {
+  await stagger();
+  const user = await createUser(page.context().request, 'pdfrange');
+  seedSession(page, user.token);
+  const request = page.context().request;
+  const bookId = await uploadBigBook(request, user.token);
+
+  await page.goto(`/read/${bookId}`);
+  await readerPainted(page);
+
+  // 直滚到底（页占位先估算后实测，scrollHeight 会逐步修正，轮询直到底部）
+  await expect
+    .poll(
+      async () => {
+        await page.evaluate(() => {
+          const scroller = [...document.querySelectorAll('div')].find(d =>
+            d.className.includes('overflow-y-auto'),
+          );
+          if (scroller) scroller.scrollTop = scroller.scrollHeight;
+        });
+        return (await getBook(request, user.token, bookId)).percent;
+      },
+      { intervals: [500, 1000], timeout: 25_000 },
+    )
+    .toBeGreaterThan(0.8);
+});
+
+test('pdf 滚动模式改宽保持当前页', async ({ page }) => {
+  await stagger();
+  const user = await createUser(page.context().request, 'pdfresize');
+  seedSession(page, user.token);
+  const request = page.context().request;
+  await updateSettings(request, user.token, { pagination_mode: 'scroll' });
+  const bookId = await uploadBigBook(request, user.token);
+
+  await page.goto(`/read/${bookId}`);
+  await readerPainted(page);
+
+  // 滚过若干页，等滚动落定后记录当前顶页（resize 期间不能再有滚动）
+  const { vh, vw } = viewportSize(page);
+  for (let i = 0; i < 6; i++) {
+    // oxlint-disable-next-line no-await-in-loop
+    await page.mouse.wheel(0, vh * 1.5);
+  }
+  await page.waitForTimeout(500);
+  const before = await topPageIndex(page);
+  expect(before).toBeGreaterThan(2);
+
+  // 收窄视口（低于阅读宽度上限×字号），占位高度随宽缩放后应跳回原当前页
+  await page.setViewportSize({ height: vh, width: Math.min(600, vw) });
+  await expect.poll(() => topPageIndex(page), { timeout: 10_000 }).toBe(before);
+
+  // 再拉宽：同样保持
+  await page.setViewportSize({ height: vh, width: vw });
+  await expect.poll(() => topPageIndex(page), { timeout: 10_000 }).toBe(before);
 });

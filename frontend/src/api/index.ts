@@ -84,13 +84,6 @@ export const bookApi = {
   // 末尾斜杠保证 epub.js 按目录语义解析相对路径时保留 token 段
   epubDirUrl: (bookId: number) =>
     `/api/v1/books/${bookId}/epub/${getToken('user') ?? ''}/`,
-  fetchFile: (bookId: number) =>
-    api.get<ArrayBuffer>(`/api/v1/books/${bookId}/file`, {
-      // 服务端对文件按内容 hash 返回 ETag：304 时复用缓存，
-      // 切换分页模式 / 重进书籍不再重复下载整本文件
-      binary: true,
-      cache: true,
-    }),
   // 流式拉取整本文件并回调累计字节数：离线缓存下载的进度展示用
   fetchFileStreaming: (
     bookId: number,

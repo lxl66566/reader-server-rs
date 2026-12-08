@@ -15,7 +15,6 @@ import {
   chunkGet,
   chunkPut,
   clearBookContent,
-  fileGet,
   kvGet,
   kvPut,
   metaGet,
@@ -60,18 +59,6 @@ export async function fetchAnnotations(bookId: number): Promise<Annotation[]> {
   } catch (err) {
     if (!isServerUnavailable(err)) throw err;
     const cached = await kvGet<Annotation[]>(`an:${bookId}`);
-    if (cached) return cached;
-    throw err;
-  }
-}
-
-/** epub/pdf 整本文件读取：服务端不可用时回退显式缓存（未缓存时抛回原错误） */
-export async function fetchBookFile(bookId: number): Promise<ArrayBuffer> {
-  try {
-    return await bookApi.fetchFile(bookId);
-  } catch (err) {
-    if (!isServerUnavailable(err)) throw err;
-    const cached = await fileGet(bookId);
     if (cached) return cached;
     throw err;
   }

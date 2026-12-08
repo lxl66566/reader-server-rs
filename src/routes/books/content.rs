@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::{io::SeekFrom, path::PathBuf};
 
 use axum::{
     Json,
@@ -9,7 +9,10 @@ use axum::{
 };
 use serde::Deserialize;
 use sqlx::{Pool, Sqlite};
-use tokio::fs;
+use tokio::{
+    fs,
+    io::{AsyncReadExt, AsyncSeekExt},
+};
 use tokio_util::io::ReaderStream;
 
 use crate::{
@@ -42,19 +45,19 @@ pub struct FileParams {
     pub download: Option<bool>,
 }
 
-/// 下载书籍原始文件
+/// 下载书籍原始文件（原文件不可变，带宽型响应）
 ///
 /// 用途：
-/// - epub / pdf：前端 fetch 后用 epub.js / pdf.js 客户端渲染（缺省 inline）
+/// - epub / pdf：前端用 epub.js / pdf.js 客户端渲染（缺省 inline）
+/// - pdf.js URL 模式：首个请求流式渐进解析，跳页时用 Range 分片补拉
 /// - 下载到本地：`?download=true` 时以 attachment 返回，文件名取书名
 /// - txt：可选，前端通常走 /content 分页拉取
 ///
 /// 响应：
-/// - 200 + 文件字节流（带 Content-Type、Content-Disposition、ETag）
+/// - 200 + 文件字节流（带 Content-Type、Content-Disposition、ETag、Accept-Ranges）
+/// - Range 命中返回 206 + Content-Range；区间不可满足返回 416
 /// - 客户端可带 If-None-Match 命中 304
-///
-/// 不实现 HTTP Range：浏览器/CDN 自动处理缓冲；如需 Range 后续可加。
-pub(super) async fn download_book_file(
+pub(crate) async fn download_book_file(
     auth: AuthUser,
     State(pool): State<Pool<Sqlite>>,
     Path(book_id): Path<i64>,
@@ -99,19 +102,123 @@ pub(super) async fn download_book_file(
         format,
     );
 
-    // 流式发送，避免大文件整本读入内存
-    let file = fs::File::open(&path).await.map_err(AppError::Io)?;
+    let mut file = fs::File::open(&path).await.map_err(AppError::Io)?;
     let content_length = file.metadata().await.map_err(AppError::Io)?.len();
-    let stream = ReaderStream::new(file);
 
-    Response::builder()
+    // HTTP Range：仅支持单段 bytes range；多段/非法语法按规范忽略，回 200 整本
+    let range = headers
+        .get(header::RANGE)
+        .and_then(|v| v.to_str().ok())
+        .map_or(RangeSpec::Full, |v| resolve_range(v, content_length));
+
+    if range == RangeSpec::Unsatisfiable {
+        return Response::builder()
+            .status(StatusCode::RANGE_NOT_SATISFIABLE)
+            .header(header::CONTENT_RANGE, format!("bytes */{content_length}"))
+            .body(Body::empty())
+            .map_err(|e| AppError::Internal(format!("failed to build range response: {e}")));
+    }
+
+    // 流式发送，避免大文件整本读入内存
+    let mut builder = Response::builder()
+        .header(header::ACCEPT_RANGES, "bytes")
         .header(header::CONTENT_TYPE, format.mime_type())
-        .header(header::CONTENT_LENGTH, content_length)
         .header(header::ETAG, etag.as_str())
         .header(header::CONTENT_DISPOSITION, disposition)
-        .header(header::CACHE_CONTROL, "private, no-cache")
+        .header(header::CACHE_CONTROL, "private, no-cache");
+    let len = match range {
+        RangeSpec::Slice { start, len } => {
+            if start > 0 {
+                file.seek(SeekFrom::Start(start))
+                    .await
+                    .map_err(AppError::Io)?;
+            }
+            let last = start + len - 1;
+            // pdf.js 只对 Content-Encoding 为 identity 的初始响应启用 Range；
+            // pdf/epub 已在 compression_layer 排除压缩，天然满足
+            builder = builder.status(StatusCode::PARTIAL_CONTENT).header(
+                header::CONTENT_RANGE,
+                format!("bytes {start}-{last}/{content_length}"),
+            );
+            len
+        },
+        RangeSpec::Full | RangeSpec::Unsatisfiable => content_length,
+    };
+    let stream = ReaderStream::new(file.take(len));
+
+    builder
+        .header(header::CONTENT_LENGTH, len)
         .body(Body::from_stream(stream))
         .map_err(|e| AppError::Internal(format!("failed to build download response: {e}")))
+}
+
+/// HTTP Range 解析结果（仅支持单段 bytes range）
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RangeSpec {
+    /// 命中分片：起始偏移与长度
+    Slice { start: u64, len: u64 },
+    /// 语法合法但区间不可满足（起始越界、零后缀）：回 416
+    Unsatisfiable,
+    /// 多段 / 非法语法：按规范忽略 Range，回 200 整本
+    Full,
+}
+
+fn resolve_range(value: &str, total: u64) -> RangeSpec {
+    // 空文件无区间可满足：直接回 200（空体）
+    if total == 0 {
+        return RangeSpec::Full;
+    }
+    let Some(spec) = value.trim().strip_prefix("bytes=") else {
+        return RangeSpec::Full;
+    };
+    if spec.contains(',') {
+        return RangeSpec::Full;
+    }
+    let Some((start_s, end_s)) = spec.split_once('-') else {
+        return RangeSpec::Full;
+    };
+    match (start_s.is_empty(), end_s.is_empty()) {
+        // bytes=start-end / bytes=start-（到文件尾）
+        (false, _) => {
+            let Ok(start) = start_s.parse::<u64>() else {
+                return RangeSpec::Full;
+            };
+            if start >= total {
+                return RangeSpec::Unsatisfiable;
+            }
+            let last = if end_s.is_empty() {
+                total - 1
+            } else {
+                // last < start 属非法语法；last 超出文件尾时截断
+                let Ok(last) = end_s.parse::<u64>() else {
+                    return RangeSpec::Full;
+                };
+                if last < start {
+                    return RangeSpec::Full;
+                }
+                last.min(total - 1)
+            };
+            RangeSpec::Slice {
+                start,
+                len: last - start + 1,
+            }
+        },
+        // bytes=-suffix：文件尾 suffix 字节；零后缀不可满足
+        (true, false) => {
+            let Ok(suffix) = end_s.parse::<u64>() else {
+                return RangeSpec::Full;
+            };
+            if suffix == 0 {
+                return RangeSpec::Unsatisfiable;
+            }
+            let len = suffix.min(total);
+            RangeSpec::Slice {
+                start: total - len,
+                len,
+            }
+        },
+        (true, true) => RangeSpec::Full,
+    }
 }
 
 /// filename* 按 RFC 5987 编码时保留的安全字符（字母数字之外）
@@ -314,8 +421,56 @@ pub(super) async fn jump_to_chapter(
 
 #[cfg(test)]
 mod tests {
-    use super::{build_content_disposition, read_char_slice};
+    use super::{RangeSpec, build_content_disposition, read_char_slice, resolve_range};
     use crate::{models::BookFormat, utils::utf8::UTF8_CHUNK_SIZE};
+
+    #[test]
+    fn range_spec_solves_byte_ranges() {
+        let total = 200u64;
+        // 闭区间 / 开尾 / 超出文件尾截断
+        assert_eq!(resolve_range("bytes=10-19", total), RangeSpec::Slice {
+            start: 10,
+            len: 10
+        });
+        assert_eq!(resolve_range("bytes=100-", total), RangeSpec::Slice {
+            start: 100,
+            len: 100
+        });
+        assert_eq!(resolve_range("bytes=150-999", total), RangeSpec::Slice {
+            start: 150,
+            len: 50
+        });
+        // 末尾后缀：超出取整段，零后缀不可满足
+        assert_eq!(resolve_range("bytes=-50", total), RangeSpec::Slice {
+            start: 150,
+            len: 50
+        });
+        assert_eq!(resolve_range("bytes=-9999", total), RangeSpec::Slice {
+            start: 0,
+            len: 200
+        });
+        assert_eq!(resolve_range("bytes=-0", total), RangeSpec::Unsatisfiable);
+        // 起始越界：416；空文件忽略 Range
+        assert_eq!(resolve_range("bytes=200-", total), RangeSpec::Unsatisfiable);
+        assert_eq!(resolve_range("bytes=0-", 0), RangeSpec::Full);
+        // 非法 / 多段 / 非 bytes 单位：忽略回整本
+        for h in [
+            "bytes=50-10",
+            "bytes=1-2,5-9",
+            "bytes=abc",
+            "items=0-9",
+            "bytes=",
+            "bytes=-",
+            "bytes=-abc",
+        ] {
+            assert_eq!(resolve_range(h, total), RangeSpec::Full, "case: {h}");
+        }
+        // 允许首尾空白
+        assert_eq!(resolve_range(" bytes=5-9 ", total), RangeSpec::Slice {
+            start: 5,
+            len: 5
+        });
+    }
 
     #[test]
     fn content_disposition_ascii_fallback_keeps_printable() {

@@ -70,6 +70,10 @@ pub fn create_app(db: Pool<Sqlite>, config: &Config) -> Router {
     // 提取器与 Multipart，不包装 body 类型，与其它 layer 顺序无关）。
     let body_limit = state.config.storage.max_file_size + MULTIPART_BODY_OVERHEAD;
 
+    // 独立于限流层的文件路由（见下方 merge 处注释）：提前 clone，state 随后
+    // 移交给 api router
+    let file_state = state.clone();
+
     // 创建CORS中间件
     let cors = CorsLayer::new()
         .allow_origin(Any)
@@ -126,17 +130,29 @@ pub fn create_app(db: Pool<Sqlite>, config: &Config) -> Router {
         // 健康检查（不受限流影响，方便监控探活）
         .route("/health", get(|| async { "ok" }))
         .merge(api)
+        // 原文件下载（含 pdf.js 的 Range 分片）：内容按 hash 不可变，响应为纯
+        // I/O 流，不占 DB/CPU；而 pdf.js 打开大书时会并发拉取大量分片请求，
+        // 全局 IP 限流会把大书打开直接掐死，故独立于限流层挂载
+        // （鉴权 / CORS / 压缩 / trace 等外层不受影响）
+        .merge(
+            Router::new()
+                .route(
+                    "/api/v1/books/{book_id}/file",
+                    get(books::download_book_file),
+                )
+                .with_state(file_state),
+        )
         // 前端静态资源兜底（release 嵌入，debug 提示 pnpm dev）。挂在限流
         // 之外：静态资源内容寻址不可变，限流只保护 API——被限流掐掉
         // pdf.worker 等关键资源会让整个应用不可用
         .fallback(frontend::fallback)
-    // 其它中间件
-    .layer(
-        ServiceBuilder::new()
-            .layer(compression_layer())
-            .layer(TraceLayer::new_for_http().make_span_with(make_trace_span))
-            .layer(cors),
-    )
+        // 其它中间件
+        .layer(
+            ServiceBuilder::new()
+                .layer(compression_layer())
+                .layer(TraceLayer::new_for_http().make_span_with(make_trace_span))
+                .layer(cors),
+        )
 }
 
 /// 压缩层：在 DefaultPredicate 之上排除 zip / epub / pdf——

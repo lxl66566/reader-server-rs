@@ -1909,6 +1909,91 @@ async fn test_txt_download_endpoint() {
     println!("\n===== TXT download endpoint tests passed! =====");
 }
 
+/// /file HTTP Range：pdf.js URL 分片加载依赖（206 / 416 / 忽略回 200）
+#[tokio::test]
+async fn test_file_range_requests() {
+    let (app, _pool) = setup_test_app().await.unwrap();
+    let token = register_and_login(&app, "rangeuser", "password1").await;
+    let book = upload_test_book(&app, &token, "分片", TEST_BOOK_CONTENT, false).await;
+    let book_id = book["book_id"].as_i64().unwrap();
+    let full = TEST_BOOK_CONTENT.as_bytes();
+
+    let file_request = |range: Option<&str>| {
+        let mut builder = Request::builder()
+            .method(Method::GET)
+            .uri(format!("/api/v1/books/{book_id}/file"))
+            .header("X-Forwarded-For", "127.0.0.1")
+            .header("Authorization", format!("Bearer {token}"));
+        if let Some(range) = range {
+            builder = builder.header("Range", range);
+        }
+        builder.body(Body::empty()).unwrap()
+    };
+
+    // 无 Range：200 整本 + Accept-Ranges 广告
+    let resp = app.clone().oneshot(file_request(None)).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers().get("accept-ranges").unwrap(), "bytes");
+    assert_eq!(resp.into_body().collect().await.unwrap().to_bytes(), full);
+
+    // 命中分片：206 + Content-Range + 精确字节
+    let resp = app
+        .clone()
+        .oneshot(file_request(Some("bytes=10-19")))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(
+        resp.headers()
+            .get("content-range")
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        format!("bytes 10-19/{}", full.len())
+    );
+    assert_eq!(
+        resp.into_body().collect().await.unwrap().to_bytes(),
+        &full[10..20]
+    );
+
+    // 开尾分片
+    let tail = full.len().saturating_sub(5);
+    let resp = app
+        .clone()
+        .oneshot(file_request(Some(&format!("bytes={tail}-"))))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(
+        resp.into_body().collect().await.unwrap().to_bytes(),
+        &full[tail..]
+    );
+
+    // 非法语法：忽略 Range 回 200 整本
+    let resp = app
+        .clone()
+        .oneshot(file_request(Some("bytes=abc")))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // 起始越界：416 + Content-Range 总长
+    let resp = app
+        .clone()
+        .oneshot(file_request(Some("bytes=999999-")))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+    assert_eq!(
+        resp.headers()
+            .get("content-range")
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        format!("bytes */{}", full.len())
+    );
+}
+
 #[tokio::test]
 async fn test_percent_validation_in_heartbeat() {
     let (app, pool) = setup_test_app().await.unwrap();

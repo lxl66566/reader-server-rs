@@ -103,7 +103,8 @@ type Annotation = {
 
 > 全局按客户端 IP 维度限流，默认 20 rps / burst 70；超限返回 429。
 > 限流 key 默认取 TCP 连接的对端地址（直连部署）；部署在反向代理之后时需在 config.json5 开启 `rate_limit.trust_proxy_headers`，此时改用 `X-Forwarded-For` / `X-Real-IP` / `Forwarded` 头（务必确保反代会正确改写这些头，否则可被伪造绕过）。
-> `/health` 不受限流；带 If-None-Match 命中的请求不消耗带宽。
+> `/health` 与 `GET /api/v1/books/:book_id/file` 不受限流：前者监控探活；后者响应为不可变内容的纯 I/O 流，且 pdf.js 打开大书时会并发拉取大量 Range 分片，限流会把大书打开直接掐死（鉴权等其他层不受影响）。
+> 带 If-None-Match 命中的请求不消耗带宽。
 | POST | /api/v1/auth/login | - | Body: { username: string; password: string } | { user_id: number; username: string; token: string } |
 | GET | /api/v1/auth/user_info | Auth | - | { user_id: number; username: string; total_reading_time: number; book_count: number; status: 'active' \| 'banned' } |
 | POST | /api/v1/auth/change_password | Auth | Body: { old_password: string; new_password: string } | {} |
@@ -157,7 +158,7 @@ type Annotation = {
 | GET | /api/v1/books?page=number&limit=number&sort=last_read\|created\|title\|author&order=desc\|asc&format=txt\|epub\|pdf | Auth | - | { total: number; books: Book[] }；sort 缺省 last_read（未读恒排最后，其后按创建时间），order 缺省 desc；title/author 按 NOCASE；各排序键并列时以 id 兜底保证结果稳定；非法参数 400 |
 | GET | /api/v1/books/search?q=string&scope=mine\|public\|all&page=number&limit=number | Auth | - | { total: number; books: Book[] } |
 | GET | /api/v1/books/:book_id | Auth | - | BookDetail |
-| GET | /api/v1/books/:book_id/file?download=boolean | Auth | Header: If-None-Match? | 200 + ETag：原文件字节流（Content-Type 按 format：text/plain; application/epub+zip; application/pdf）；ETag 命中返回 304。缺省 `Content-Disposition: inline`（pdf 内联预览），epub/pdf 客户端渲染时使用，txt 也可用；`download=true` 时为 `attachment`，文件名为「书名 - 作者」（作者缺省/空白时仅书名；RFC 5987 `filename*=UTF-8''…`，非 ASCII 的旧客户端回退 `book_{id}.{ext}`），用于保存到本地 |
+| GET | /api/v1/books/:book_id/file?download=boolean | Auth | Header: If-None-Match? / Range? | 200 + ETag：原文件字节流（Content-Type 按 format：text/plain; application/epub+zip; application/pdf，响应带 `Accept-Ranges: bytes`）；ETag 命中返回 304。带 `Range: bytes=start-end` 时返回 206 分片 + `Content-Range`（单段，开尾/末尾后缀均支持；区间不可满足返回 416；多段/非法语法忽略回 200 整本），供 pdf.js URL 模式按需分片拉取。缺省 `Content-Disposition: inline`（pdf 内联预览），epub/pdf 客户端渲染时使用，txt 也可用；`download=true` 时为 `attachment`，文件名为「书名 - 作者」（作者缺省/空白时仅书名；RFC 5987 `filename*=UTF-8''…`，非 ASCII 的旧客户端回退 `book_{id}.{ext}`），用于保存到本地 |
 | GET | /api/v1/books/:book_id/epub/:token/*entry | Token（路径段） | entry 为 zip 内条目路径（如 `META-INF/container.xml`、`OEBPS/c1.xhtml`） | **仅 epub 格式可用**（其他格式 400）；epub 懒加载：按 zip 条目逐个解压下发，打开书不再整本下载。token 为用户 JWT，置于路径段（iframe 子资源无法携带 Authorization 头）；响应 200 + 条目字节（Content-Type 按扩展名，ETag 为条目 CRC32，`Cache-Control: private, max-age=3600`，If-None-Match 命中 304）；xhtml/html 条目展开自闭合 raw-text 标签、css 条目剥离外链 @font-face（与上传解析同源清洗）；单条目解压上限 64MB（超限 400）。权限同其他书籍读接口（owner 或 public 书，否则 403/404） |
 | GET | /api/v1/books/:book_id/locations | Auth | Header: If-None-Match? | **仅 epub 格式可用**（其他格式 400）；服务端预生成的全书 locations（epub.js 兼容 CFI 字符串数组，granularity 1600，按 spine 文档序严格递增），前端经 `book.locations.load()` 注入，免去打开书后为计算百分比逐章拉取。首次请求惰性生成并缓存于书籍文件旁的 sidecar 文件（书文件不可变，缓存无失效）；响应 200 + `{ code, message, data: string[] }`（ETag 基于响应体，`Cache-Control: private, max-age=3600`，If-None-Match 命中 304）；生成失败（书损坏）返回 500，前端回退原生逐章生成。权限同其他书籍读接口 |
 | GET | /api/v1/books/:book_id/content?position=number&length=number | Auth | Header: If-None-Match? | **仅 txt 格式可用**；epub/pdf 调用返回 400。200 + ETag：{ content: string; next_position: number }；ETag 命中返回 304 |
@@ -261,4 +262,4 @@ type Annotation = {
 |---|---|---|---|
 | `txt` | 后端 `/content` 分页拉取纯文本 | `position / total_chars` | `/jump_to_chapter` 返回字符偏移，前端用相同单位滚动 |
 | `epub` | 懒加载：epub.js OPF 目录模式，基址指向 `/books/:id/epub/:token/`（token 在路径段，css/img/font 经 iframe `<base>` 相对解析自动携带鉴权），按需拉取 OPF/目录/当前章；显式缓存全本（离线）时改用 `/file` 整本 + 本地副本 | 渲染器原生支持 EpubCFI，从中算出 `percent = cfi_index / total_cfi_steps`；进度百分比依赖的 locations 优先从 `/locations` 预生成数组注入（`book.locations.load()`，懒加载与本地整本两模式统一），接口失败/为空时回退 epub.js 原生逐章生成 | 渲染器提供 TOC；后端预解析的章节列表用于离线展示 |
-| `pdf` | 前端 fetch `/file` 后用 [pdf.js](https://github.com/mozilla/pdf.js) 渲染 | `current_page / total_pages`，对应 locator `"page:N"` | outline 书签由后端解析为 chapters（position = 0-based 页码），前端目录/章节深链直接按页跳转 |
+| `pdf` | [pdf.js](https://github.com/mozilla/pdf.js) URL 模式渲染：首个请求流式渐进解析（边下边渲染，不再先整本下载到内存再解析）；跳到尚未流到的区域时按 HTTP Range 分片补拉；断网/5xx 回退本地缓存的全本副本 | `current_page / total_pages`，对应 locator `"page:N"`；改宽重排后跳回原当前页 | outline 书签由后端解析为 chapters（position = 0-based 页码），前端目录/章节深链直接按页跳转 |
