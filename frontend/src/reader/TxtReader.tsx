@@ -101,6 +101,8 @@ interface ViewProps {
   ) => boolean;
   onTapCenter: () => void;
   readingWidth: () => number;
+  /** 视图注册自身的章内翻页实现（分页/滚动语义由当前激活视图决定） */
+  registerFlip: (flip: (dir: -1 | 1) => void) => void;
   source: TextSource;
   typography: () => PageTypography;
 }
@@ -122,6 +124,12 @@ const TxtReader = (props: FormatReaderProps) => {
   const [scrollJump, setScrollJump] = createSignal<null | number>(null);
   // 滚动模式跳转的完成回调：ScrollView 执行完 jumpTo 后 resolve
   let scrollJumpDone: ((ok: boolean) => void) | null = null;
+  // 章内翻页桥接：由当前激活视图（PaginateView / ScrollView）注册实现，
+  // 模式切换时新视图覆写
+  let flipHandler: ((dir: -1 | 1) => void) | undefined;
+  const registerFlip = (flip: (dir: -1 | 1) => void): void => {
+    flipHandler = flip;
+  };
 
   // --- 划词高亮状态 ---
   let rootEl: HTMLDivElement | undefined;
@@ -210,6 +218,7 @@ const TxtReader = (props: FormatReaderProps) => {
 
   props.registerNavigator({
     currentChapterPosition: () => offset(),
+    flipPage: dir => flipHandler?.(dir),
     jumpToChapter: position => jumpToOffset(position),
     jumpToLocator: locator => {
       // 高亮 locator 落到选区起点；书签/进度仍为纯数字偏移
@@ -477,6 +486,7 @@ const TxtReader = (props: FormatReaderProps) => {
       props.onTapCenter();
     },
     readingWidth: () => settings.reading_width,
+    registerFlip,
     source,
     typography,
   });
@@ -903,6 +913,7 @@ const PaginateView = (
       props.onTapCenter();
     },
   });
+  props.registerFlip(gestures.flip);
 
   // 键盘切章：相邻章节的起始位置（全书连续分页，章界只是 offset 标记）
   const jumpChapter = (dir: -1 | 1): void => {
@@ -1420,6 +1431,7 @@ const ScrollView = (
     const { clientHeight } = container;
     animateScrollBy(container, dir * clientHeight * PAGE_SCROLL_RATIO);
   }
+  props.registerFlip(pageScroll);
 
   // 下一章从头显示，上一章落到章末衔接阅读顺序；首末章越界时保持原章。
   // 经串行跳转链执行：失败进错误态，且不会留下未捕获的 rejection

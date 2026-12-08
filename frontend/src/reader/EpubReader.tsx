@@ -671,6 +671,7 @@ const EpubReader = (props: FormatReaderProps) => {
 
   props.registerNavigator({
     currentChapterPosition: () => sectionIndex(),
+    flipPage: keyboardPage,
     jumpToChapter: position => {
       const section = book?.spine.get(position);
       return section ? displaySafe(section.href) : Promise.resolve(false);

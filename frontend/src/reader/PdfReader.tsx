@@ -219,8 +219,16 @@ const PdfReader = (props: FormatReaderProps) => {
     });
   };
 
+  // 章内翻页桥接：由当前激活视图（PaginateView / ScrollView）注册实现，
+  // 模式切换时新视图覆写
+  let flipHandler: ((dir: -1 | 1) => void) | undefined;
+  const registerFlip = (flip: (dir: -1 | 1) => void): void => {
+    flipHandler = flip;
+  };
+
   props.registerNavigator({
     currentChapterPosition: () => page(),
+    flipPage: dir => flipHandler?.(dir),
     // 后端 chapters 的 position 即 0-based 页码（书签 outline）
     jumpToChapter: position => jumpToPage(position),
     jumpToLocator: locator => {
@@ -290,6 +298,7 @@ const PdfReader = (props: FormatReaderProps) => {
                 onTapCenter={() => {
                   props.onTapCenter();
                 }}
+                registerFlip={registerFlip}
               />
             }
             when={settings.pagination_mode === 'paginate'}
@@ -303,6 +312,7 @@ const PdfReader = (props: FormatReaderProps) => {
                 props.onTapCenter();
               }}
               page={page()}
+              registerFlip={registerFlip}
               setPage={setPage}
             />
           </Show>
@@ -352,6 +362,7 @@ const PaginateView = (viewProps: {
   inverted: boolean;
   onTapCenter: () => void;
   page: number;
+  registerFlip: (flip: (dir: -1 | 1) => void) => void;
   setPage: (p: number) => void;
 }) => {
   const { t } = useI18n();
@@ -375,6 +386,7 @@ const PaginateView = (viewProps: {
     },
     onTapCenter: viewProps.onTapCenter,
   });
+  viewProps.registerFlip(gestures.flip);
 
   // outline 章节 position 即 0-based 页码：键盘切章跳到相邻章节起始页
   const jumpChapter = (dir: -1 | 1): void => {
@@ -546,6 +558,7 @@ const ScrollView = (viewProps: {
   onJumpHandled: (jump: Promise<boolean>) => void;
   onPageChange: (p: number) => void;
   onTapCenter: () => void;
+  registerFlip: (flip: (dir: -1 | 1) => void) => void;
 }) => {
   let container: HTMLDivElement | undefined;
 
@@ -686,6 +699,7 @@ const ScrollView = (viewProps: {
       );
     }
   };
+  viewProps.registerFlip(pageScroll);
 
   // outline 章节 position 即 0-based 页码：键盘切章跳到相邻章节起始页
   const jumpChapter = (dir: -1 | 1): void => {

@@ -6,6 +6,8 @@ import {
   VsArrowLeft,
   VsBookmark,
   VsChecklist,
+  VsChevronLeft,
+  VsChevronRight,
   VsCloudDownload,
   VsEdit,
   VsListOrdered,
@@ -79,6 +81,10 @@ const Chrome = (props: ChromeProps) => {
   const [panel, setPanel] = createSignal<Panel>(null);
 
   const open = (next: Exclude<Panel, null>) => setPanel(next);
+  // 底栏翻页按钮：与键盘/点击分区同语义，chrome 保持展开便于连续翻页
+  const flipPage = (dir: -1 | 1) => {
+    props.navigator()?.flipPage(dir);
+  };
   const jump = (fn: (nav: ReaderNavigator) => void) => {
     const nav = props.navigator();
     if (nav) fn(nav);
@@ -176,7 +182,14 @@ const Chrome = (props: ChromeProps) => {
 
         {/* bottom bar */}
         <div class="safe-bottom rs-fade-in border-edge bg-surface/95 absolute bottom-0 left-0 z-20 w-full border-t backdrop-blur">
-          <div class="flex h-14 items-stretch justify-around px-2">
+          <div class="flex h-14 items-stretch px-2">
+            <FlipButton
+              icon={<VsChevronLeft class="size-6" />}
+              label={t('readerPrevPage')}
+              onClick={() => {
+                flipPage(-1);
+              }}
+            />
             <BarButton
               icon={<VsListOrdered class="size-5" />}
               label={t('readerToc')}
@@ -196,6 +209,13 @@ const Chrome = (props: ChromeProps) => {
               icon={<VsSettingsGear class="size-5" />}
               label={t('readerSettings')}
               onClick={() => open('settings')}
+            />
+            <FlipButton
+              icon={<VsChevronRight class="size-6" />}
+              label={t('readerNextPage')}
+              onClick={() => {
+                flipPage(1);
+              }}
             />
           </div>
         </div>
@@ -327,7 +347,7 @@ const BarButton = (buttonProps: {
   onClick: () => void;
 }) => (
   <button
-    class="text-muted hover:bg-page hover:text-ink flex min-w-16 cursor-pointer flex-col items-center justify-center gap-0.5 rounded px-2"
+    class="text-muted hover:bg-page hover:text-ink flex min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded px-1"
     onClick={() => {
       buttonProps.onClick();
     }}
@@ -335,6 +355,24 @@ const BarButton = (buttonProps: {
   >
     {buttonProps.icon}
     <span class="text-xs">{buttonProps.label}</span>
+  </button>
+);
+
+// 底栏两侧的章内翻页按钮（与键盘/点击分区同语义）
+const FlipButton = (buttonProps: {
+  icon: import('solid-js').JSX.Element;
+  label: string;
+  onClick: () => void;
+}) => (
+  <button
+    aria-label={buttonProps.label}
+    class="text-muted hover:bg-page hover:text-ink flex w-12 shrink-0 cursor-pointer items-center justify-center rounded"
+    onClick={() => {
+      buttonProps.onClick();
+    }}
+    type="button"
+  >
+    {buttonProps.icon}
   </button>
 );
 

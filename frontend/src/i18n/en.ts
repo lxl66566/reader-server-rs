@@ -199,10 +199,12 @@ const en: Dict = {
   readerHighlight: 'Highlight',
   readerHighlightAdded: 'Highlight added',
   readerNextChapter: 'Next chapter',
+  readerNextPage: 'Next page',
   readerNotePlaceholder: 'Write your thoughts…',
   readerNoteSaved: 'Note saved',
   readerPageOf: '{page} / {total}',
   readerPrevChapter: 'Previous chapter',
+  readerPrevPage: 'Previous page',
   readerReconnectFailed:
     'Failed to reach the server, check your network or sign in again',
   readerReconnecting: 'Connection lost, reconnecting…',

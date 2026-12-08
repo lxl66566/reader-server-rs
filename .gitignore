@@ -2,6 +2,7 @@
 /node_modules
 *.db
 config.json
+config.json5
 sqlite
 /logs
 /test*
